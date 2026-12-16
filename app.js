@@ -173,7 +173,7 @@ function feedbackList(rows){
     <span>${date(f.created_at,true)}</span>${pill(stateOf(f))}</button>`).join('');
 }
 function teamList(){
-  return '<section>'+db.members.map(m=>`<button class="record member" data-act="member:${m.id}" ${m.id===me.id?'disabled':''}>
+  return (demo?'':'<p><button class="primary" data-act="invite">Добавить участника</button></p>')+'<section>'+db.members.map(m=>`<button class="record member" data-act="member:${m.id}" ${m.id===me.id?'disabled':''}>
     ${avatar(m.id,true)}<strong>${esc(m.name)}${m.id===me.id?' (вы)':''}</strong>
     <span>${esc(db.contacts.find(c=>c.id===m.id)?.email)}</span>${pill(m.role)}${m.id===me.id?'':icon('edit')}</button>`).join('')+'</section>';
 }
@@ -346,22 +346,26 @@ function profile(){
   '<button class="border" data-act="logout">'+icon('exit')+'Выйти</button>'}</div>`);
 }
 function screen(html){
-  modal.close();db=me=null;
+  modal.close();modal.replaceChildren();db=me=null;
   app.innerHTML='<main class="auth">'+logo+html+'</main>';
 }
-function login(error='',email=''){
-  ++epoch;
+function login(error='',manual=false,email=''){
+  const version=++epoch;
   screen(`<h1>Вход в сервис</h1><p>Комплекс входного контроля данных ДЗЗ</p><form>
-    ${email?`<p>Если для ${esc(email)} есть учётная запись, на почту придёт код.</p>
-    <label>Код из письма<input autocomplete="one-time-code" name="token" inputmode="numeric" pattern="[0-9]{6,10}" required></label>
-    <button class="primary">Войти</button><button type="button" class="plain" data-act="logout">Другой адрес или новый код</button>`:
-    '<label>Рабочая почта<input type="email" name="email" autocomplete="email" required></label><button class="primary">Получить код</button>'}
-    <div class="error" role="alert">${esc(error)}</div></form>`);
-  const version=epoch;
+    <label>Рабочая почта<input type="email" name="email" autocomplete="email" value="${esc(email)}" required></label>
+    ${manual?`<label>Одноразовый код<input name="token" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>
+    <button class="primary">Войти</button><button type="button" class="plain" data-act="logout">Войти по ссылке из письма</button>`:
+    '<button class="primary">Получить ссылку на почту</button><button type="button" class="plain" data-act="manual">У меня есть код от администратора</button>'}
+    ${manual&&error?'<p>'+esc(error)+'</p>':''}<div class="error" role="alert">${manual?'':esc(error)}</div></form>`);
   bind($('form'),async data=>{
     try{
-      if(!email){await api.code(data.email);if(version===epoch)login('',data.email)}
-      else {await api.login(email,data.token);if(version===epoch)await sync();else api.logout()}
+      if(!manual){
+        await api.code(data.email);
+        if(version===epoch)login('Откройте ссылку из письма. Если вы получили код, введите его здесь.',true,data.email);
+      }else{
+        await api.login(data.email,data.token);
+        if(version===epoch)await sync();else api.logout();
+      }
     }catch(e){if(version===epoch) $('.error').textContent=errorText(e)}
   });
 }
@@ -421,9 +425,26 @@ document.addEventListener('click',async e=>{
     case 'plan':if(staff()&&proposal(id))taskForm(null,null,proposal(id));break;
     case 'review':reviewForm(id);break;
     case 'convert':taskForm(null,db.feedback.find(f=>f.id===id));break;
+    case 'manual':login('',true,$('input[name=email]').value);break;
+    case 'invite':{
+      if(demo||me?.role!=='admin')break;
+      const addr=db.contacts.find(c=>c.id===id)?.email;
+      show(id?'Новый одноразовый код':'Добавить участника',`<form>
+        ${id?'<p>'+esc(addr)+'</p>':'<label>Почта участника<input name="email" type="email" required maxlength="254"></label>'}
+        <p>Передайте код лично владельцу адреса. Новый участник получит доступ после назначения роли в разделе «Команда».</p>
+        ${actions('Выдать код')}</form>`,async data=>{
+        const actor=api.uid;
+        const result=await api.invite(id?{id}:data);
+        if(actor!==api.uid||!modal.open)return;
+        if(!await sync()||me?.role!=='admin')return;
+        show('Код для входа',`<div class="detail"><p>${esc(result.email)}</p><h2>${esc(result.code)}</h2>
+          <p>Передайте одноразовый код по защищённому каналу. На странице входа выберите «У меня есть код от администратора».</p>
+          <button class="primary" data-act="close">Закрыть</button></div>`);
+      });break;
+    }
     case 'member':{
       const m=member(id);
-      show('Участник',`<form>${input('Имя','name',m.name,80)}${select('Роль','role',roles,m.role)}${actions()}</form>`,data=>save('members',data,m));break;
+      show('Участник',`<form>${input('Имя','name',m.name,80)}${select('Роль','role',roles,m.role)}${!demo&&!['admin','blocked'].includes(m.role)?'<button type="button" class="border" data-act="invite:'+m.id+'">Выдать код входа</button>':''}${actions()}</form>`,data=>save('members',data,m));break;
     }
     case 'profile':profile();break;
     case 'close':modal.close();break;
@@ -436,6 +457,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('input',e=>{
   if(e.target.matches('#searchbar input')){query=e.target.value;results()}
 });
+modal.addEventListener('close',()=>{if(!modal.open)modal.replaceChildren()});
 window.addEventListener('resize',scrollToday);
 function start(){
   clearFilters();page='plan';view='gantt';month=firstDay(localDay());screen('');
@@ -443,6 +465,13 @@ function start(){
 }
 try{
   api=demo?offline():online();
-  start();
-  if(!demo)setInterval(()=>{if(api.uid&&!document.hidden&&!modal.open&&!searchOpen)sync()},60000);
+  const link=new URLSearchParams(location.hash.slice(1));
+  if(!demo&&(link.has('access_token')||link.has('error'))){
+    history.replaceState(null,'',location.pathname);
+    screen('<p>Проверяем ссылку…</p>');
+    api.accept(link).then(email=>{
+      screen('<h1>Вход в сервис</h1><p>'+esc(email)+'</p><button class="primary" data-act="sync">Продолжить</button><button class="plain" data-act="logout">Другой адрес</button>');
+    }).catch(e=>login(errorText(e))).finally(()=>{link.delete('access_token');link.delete('refresh_token')});
+  }else start();
+  if(!demo)setInterval(()=>{if(api.uid&&me&&!document.hidden&&!modal.open&&!searchOpen)sync()},60000);
 }catch(e){screen('<p>'+esc(errorText(e))+'</p>')}

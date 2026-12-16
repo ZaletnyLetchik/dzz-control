@@ -24,6 +24,11 @@ function online() {
     if(!res.ok){
       if(authorized && res.status===401) session=null;
       if(res.status===429) throw Error('Слишком много попыток. Повторите позже.');
+      if(path==='/functions/v1/team-code'){
+        if(res.status===409)throw Error('Адрес уже зарегистрирован. Выберите участника в списке команды.');
+        if(res.status===403)throw Error('Выдача кода недоступна для этой учётной записи.');
+        throw Error('Код не выдан. Обновите список команды и повторите попытку.');
+      }
       if(res.status===409) throw Error(conflict);
       if(path==='/auth/v1/verify') throw Error('Код неверный или устарел.');
       if(path==='/auth/v1/otp') throw Error('Не удалось отправить код. Проверьте адрес или обратитесь к администратору.');
@@ -53,6 +58,21 @@ function online() {
   return {
     get uid(){return session?.user.id},
     code: email=>request('/auth/v1/otp',{email,create_user:false}),
+    async accept(link){
+      const access_token=link.get('access_token'), refresh_token=link.get('refresh_token');
+      if(!access_token||!refresh_token)throw Error('Ссылка устарела. Запросите новую.');
+      session={access_token,refresh_token,expires_at:0};
+      try{
+        const user=await request('/auth/v1/user',undefined,'GET',true);
+        session.user=user;
+        session.expires_at=Math.floor(Date.now()/1000)+Math.min(3600,Number(link.get('expires_in'))||0);
+        return user.email;
+      }catch{session=null;throw Error('Ссылка недействительна. Запросите новую.')}
+    },
+    async invite(fields){
+      await ensure();
+      return request('/functions/v1/team-code',fields,'POST',true);
+    },
     async login(email,token){session=await request('/auth/v1/verify',{email,token,type:'email'})},
     logout(){
       if(session) request('/auth/v1/logout?scope=local',undefined,'POST',true).catch(()=>{});
