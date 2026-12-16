@@ -1,0 +1,78 @@
+'use strict';
+const config = window.DZZ_CONFIG;
+const demo = false;
+const activeRoles = ['admin','editor','user'];
+const managers = ['admin','editor'];
+const iso = d => d.toISOString().slice(0,10);
+function localDay() {
+  const d = new Date();
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+}
+const shift = (date, days) => new Date(+date + days * 86400000);
+const conflict = 'Запись изменилась или недоступна. Закройте окно и обновите данные.';
+function online() {
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config?.url)||!/^sb_publishable_[\w-]+$/.test(config?.key))
+    throw Error('Сервис готовится к запуску. Вход временно недоступен.');
+  // Session is held in this tab's memory only.
+  let session, refreshing;
+  async function request(path,body,method='POST',authorized=false) {
+    const headers={apikey:config.key,'Content-Type':'application/json'};
+    if(authorized) headers.Authorization='Bearer '+session.access_token;
+    if(path.startsWith('/rest/') && body) headers.Prefer='return=representation';
+    const res=await fetch(config.url+path,{method,headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+    const result=await res.json().catch(()=>null);
+    if(!res.ok){
+      if(authorized && res.status===401) session=null;
+      if(res.status===429) throw Error('Слишком много попыток. Повторите позже.');
+      if(res.status===409) throw Error(conflict);
+      if(path==='/auth/v1/verify') throw Error('Код неверный или устарел.');
+      if(path==='/auth/v1/otp') throw Error('Не удалось отправить код. Проверьте адрес или обратитесь к администратору.');
+      throw Error(res.status===403?'Недостаточно прав.':'Ошибка сервера ('+res.status+'). Обновите данные и повторите попытку.');
+    }
+    return result;
+  }
+  async function ensure(){
+    if(!session) throw Error('Войдите в систему.');
+    if(session.expires_at*1000 < Date.now()+60000){
+      const was=session;
+      refreshing ??= request('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.refresh_token})
+        .then(s=>{if(session===was) session=s})
+        .catch(()=>{if(session===was) session=null; throw Error('Сеанс завершён. Войдите снова.')})
+        .finally(()=>{refreshing=null});
+      await refreshing;
+    }
+  }
+  async function rows(table){
+    const data=[];
+    for(;;){
+      const page=await request('/rest/v1/'+table+'?select=*&order=id&limit=500&offset='+data.length,undefined,'GET',true);
+      data.push(...page);
+      if(page.length<500) return data;
+    }
+  }
+  return {
+    get uid(){return session?.user.id},
+    code: email=>request('/auth/v1/otp',{email,create_user:false}),
+    async login(email,token){session=await request('/auth/v1/verify',{email,token,type:'email'})},
+    logout(){
+      if(session) request('/auth/v1/logout?scope=local',undefined,'POST',true).catch(()=>{});
+      session=null;
+    },
+    async read(){
+      await ensure();
+      const members=await rows('members'), role=members.find(m=>m.id===this.uid)?.role;
+      if(!activeRoles.includes(role)) return {members};
+      const [tasks,feedback,replies,contacts,catalogRows]=await Promise.all([
+        rows('tasks'), rows('feedback'), rows('replies'), role==='admin'?rows('contacts'):[], rows('priority_catalog')
+      ]);
+      return {members,tasks,feedback,replies,contacts,catalog:catalogRows[0]?.content};
+    },
+    async write(table,fields,old){
+      await ensure();
+      let path='/rest/v1/'+table;
+      if(old) path+='?id=eq.'+old.id+(old.revision?'&revision=eq.'+old.revision:'');
+      const rows=await request(path,fields,old?'PATCH':'POST',true);
+      if(rows?.length!==1) throw Error(conflict);
+    }
+  };
+}
