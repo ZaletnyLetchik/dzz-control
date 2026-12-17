@@ -33,7 +33,7 @@ const plural=(n,one,two,many)=>n+' '+(n%100>=11&&n%100<=14?many:n%10===1?one:n%1
 const qty=n=>plural(n,'доработка','доработки','доработок');
 const reviews=n=>plural(n,'отзыв','отзыва','отзывов');
 let api, db, me, page='plan', view='gantt', month=firstDay(localDay()), collapsed=new Set();
-let area='', component='', status='', owner='', query='', overdue=false, searchOpen=false, timer, epoch=0;
+let kindFilter='', area='', component='', status='', owner='', query='', overdue=false, searchOpen=false, timer, epoch=0;
 const late=t=>t.status!=='done' && t.ends<iso(localDay());
 const staff=()=>managers.includes(me.role);
 const member=id=>db.members.find(m=>m.id===id);
@@ -54,7 +54,7 @@ function toast(msg){
   $('#toast').textContent=msg;
   timer=setTimeout(()=>$('#toast').textContent='',3800);
 }
-function clearFilters(){area=component=status=owner=query=''; overdue=searchOpen=false;collapsed.clear()}
+function clearFilters(){kindFilter=area=component=status=owner=query=''; overdue=searchOpen=false;collapsed.clear()}
 function header(){
   const unread=db.feedback.filter(f=>stateOf(f)==='new').length;
   return `<header><div class="wrap top">${logo}<nav>
@@ -83,7 +83,7 @@ function toolbar(){
   return `<div class="tools">
   ${plan?`<div class="switch">${[['gantt','chart','Диаграмма Ганта'],['list','list','Список']].map(([key,ic,label])=>`<button data-act="view:${key}" aria-pressed="${view===key}">${icon(ic)}${label}</button>`).join('')}</div>`:'<strong>'+(staff()?'Все отзывы':'Мои отзывы')+'</strong>'}
   <div class="filters">${button('search','search','Поиск',query?'highlight':'border')}
-  <button class="border ${status||owner||area||component||overdue?'highlight':''}" data-act="filters">${icon('filter')}Фильтры${status||owner||area||component||overdue?' •':''}</button></div>
+  <button class="border ${status||owner||area||component||overdue||kindFilter?'highlight':''}" data-act="filters">${icon('filter')}Фильтры${status||owner||area||component||overdue||kindFilter?' •':''}</button></div>
   ${plan&&view==='gantt'?`<div class="calendar">
   ${button('prev','left','Предыдущий месяц')}
   <button data-act="month" class="plain month">${months[month.getUTCMonth()]} ${month.getUTCFullYear()}</button>
@@ -94,9 +94,9 @@ function toolbar(){
 function render(){
   const plan=page==='plan', team=page==='team', roadmap=page==='priorities';
   if(team&&me.role!=='admin') {page='plan';clearFilters();return render()}
-  const sub=roadmap?'Материалы на 16.12.2026 · Облачность, привязка и дефекты':plan?'Комплекс входного контроля данных ДЗЗ':team?'Управление ролями и доступом к сервису':staff()?'Обращения пользователей комплекса входного контроля ДЗЗ':'Ваши обращения и ответы разработчиков';
+  const sub=roadmap?'Материалы на 16.12.2026 · Облачность, привязка и дефекты':plan?'Комплекс входного контроля данных ДЗЗ':team?'Учётные записи, логины и права доступа':staff()?'Обращения пользователей комплекса входного контроля ДЗЗ':'Ваши обращения и ответы разработчиков';
   app.innerHTML=header()+`<main class="wrap"><div class="heading"><div><h1>${pages[page]}</h1><p>${sub}</p></div>
-  ${team||roadmap?'':`<button class="primary" data-act="${plan&&staff()?'task':'review'}">${icon('plus',20)}${plan&&staff()?'Новая доработка':'Оставить отзыв'}</button>`}</div>
+  ${team||roadmap?'':`<button class="primary" data-act="${plan&&staff()?'task':'review'}">${icon('plus',20)}${plan&&staff()?'Новая доработка':'Отзыв или предложение'}</button>`}</div>
   ${demo&&!team?`<p class="demo-note">${db.snapshot===3?'Демо · Сроки, исполнители, отзывы и ход работ условны.':'Открыты прежние демоданные. Обновлённые примеры доступны через «Демо» → «Сбросить демоданные».'}</p>`:''}
   ${team?teamList():roadmap?priorities():metrics()+'<section>'+toolbar()+'<div id="results"></div></section>'}
   </main>`;
@@ -105,10 +105,10 @@ function render(){
 function results(){
   const plan=page==='plan';
   const all=plan?db.tasks:db.feedback;
-  const filtered=all.filter(t=>(!area||t.area===area)&&(!status||(plan?t.status:stateOf(t))===status)
+  const filtered=all.filter(t=>(plan||!kindFilter||(t.kind||'review')===kindFilter)&&(!area||t.area===area)&&(!status||(plan?t.status:stateOf(t))===status)
     &&(!component||t.component===component)&&(!owner||t.owner===owner)&&(!overdue||late(t))
-    &&(!query||[t.title,t.body,productTitles[t.component],t.criteria,t.evidence,...(plan?[]:facts(t).flat())].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
-  const tags=[areas[area],productTitles[component],states[status]||reviewStates[status],member(owner)?.name,overdue?'Просроченные':''].filter(Boolean);
+    &&(!query||[t.title,t.body,productTitles[t.component],t.criteria,t.evidence,...(plan?[]:[feedbackKinds[t.kind]||'Отзыв',t.expected,...facts(t).flat()])].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
+  const tags=[feedbackKinds[kindFilter],areas[area],productTitles[component],states[status]||reviewStates[status],member(owner)?.name,overdue?'Просроченные':''].filter(Boolean);
   let html=tags.length?`<div class="tags">${tags.map(esc).join(' · ')}<button data-act="clear">Сбросить фильтры</button></div>`:'';
   if(!filtered.length) html+=empty(all.length?'Ничего не найдено':plan?'План пока пуст':'Отзывов пока нет',all.length?'clear':plan?'page:priorities':'', all.length?'Сбросить фильтры':'Посмотреть приоритеты');
   else if(!plan) html+=feedbackList(filtered);
@@ -168,18 +168,24 @@ function taskList(rows){
 }
 function feedbackList(rows){
   return rows.sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(f=>`<button class="record review" data-act="review:${f.id}">
-    ${topic(f.area)}<span class="snippet"><strong>${esc(f.title)}</strong><small>${esc([productTitles[f.component],f.observation?.method,f.observation?.result||f.observation?.verdict,f.body].filter(Boolean).join(' · '))}</small></span>
+    ${topic(f.area)}<span class="snippet"><strong>${esc(f.title)}</strong><small>${esc([feedbackKinds[f.kind]||'Отзыв',f.has_image||f.image_data?'С изображением':'',productTitles[f.component],f.observation?.method,f.observation?.result||f.observation?.verdict,f.body].filter(Boolean).join(' · '))}</small></span>
     <span class="person">${avatar(f.author)}${esc(member(f.author)?.name||'Автор')}</span>
     <span>${date(f.created_at,true)}</span>${pill(stateOf(f))}</button>`).join('');
 }
 function teamList(){
-  return (demo?'':'<p><button class="primary" data-act="invite">Добавить участника</button></p>')+'<section>'+db.members.map(m=>`<button class="record member" data-act="member:${m.id}" ${m.id===me.id?'disabled':''}>
+  return '<div class="directory"><input type="search" id="find-member" placeholder="Поиск по имени, логину или роли" aria-label="Поиск участников" value="'+esc(query)+'">'+(demo?'':'<button class="primary" data-act="invite">Добавить участника</button>')+'</div><section id="directory">'+memberRows()+'</section>';
+}
+function memberRows(){
+  const found=db.members.filter(m=>[m.name,db.contacts.find(c=>c.id===m.id)?.email,roles[m.role]].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  if(!found.length)return '<p class="no-member">Участники не найдены</p>';
+  return found.map(m=>`<button class="record member" data-act="member:${m.id}" ${m.id===me.id?'disabled':''}>
     ${avatar(m.id,true)}<strong>${esc(m.name)}${m.id===me.id?' (вы)':''}</strong>
-    <span>${esc(db.contacts.find(c=>c.id===m.id)?.email)}</span>${pill(m.role)}${m.id===me.id?'':icon('edit')}</button>`).join('')+'</section>';
+    <span>${esc(db.contacts.find(c=>c.id===m.id)?.email)}</span>${pill(m.role)}${m.id===me.id?'':icon('edit')}</button>`).join('');
 }
 const alertBox='<div class="error" role="alert"></div>';
 const actions=(label='Сохранить')=>`${alertBox}<footer><button type="button" class="border" data-act="close">Отмена</button><button class="primary">${label}</button></footer>`;
 function show(title,html,submit){
+  modal.classList.remove('zoom');
   modal.innerHTML=`<div class="dialogtitle"><h2 id="label">${esc(title)}</h2>${button('close','close','Закрыть')}</div>`+html;
   modal.setAttribute('aria-labelledby','label');
   modal.showModal();
@@ -190,14 +196,14 @@ function bind(form,submit){
   form.onsubmit=async e=>{
     e.preventDefault();
     const data=Object.fromEntries(new FormData(form));
-    for(const k in data)data[k]=data[k].trim();
+    for(const k in data)if(!['password','confirm'].includes(k)&&typeof data[k]==='string')data[k]=data[k].trim();
     const go=form.querySelector('button.primary');
     if(go.disabled)return;
     const err=form.querySelector('.error');
     err.textContent='';
     go.disabled=true;
     try{await submit(data)}
-    catch(e){if(!api.uid) login(e.message);else err.textContent=errorText(e)}
+    catch(e){if(!api.uid&&me)login(errorText(e));else err.textContent=errorText(e)}
     finally{go.disabled=false}
   };
 }
@@ -210,10 +216,11 @@ function filters(){
   const plan=page==='plan';
   show('Фильтры',`<form>${select('Направление','area',{'':'Все направления',...areas},area)}
     <div id="component-slot">${componentSelect(area,component,true)}</div>
+    ${plan?'':select('Тип обращения','kind',{'':'Все типы',...feedbackKinds},kindFilter)}
     ${select('Статус','status',{'':'Все статусы',...(!plan?reviewStates:{}),...states},status)}
     ${plan?select('Исполнитель','owner',owners('Все исполнители'),owner)+'<label class="checkbox"><input type="checkbox" name="overdue" '+(overdue?'checked':'')+'>Только просроченные</label>':''}
     ${actions('Применить')}</form>`,data=>{
-    area=data.area;component=data.component;status=data.status;owner=data.owner||'';overdue=!!data.overdue;collapsed.clear();modal.close();render();
+    kindFilter=data.kind||'';area=data.area;component=data.component;status=data.status;owner=data.owner||'';overdue=!!data.overdue;collapsed.clear();modal.close();render();
   });
   $('dialog [name=area]').onchange=e=>$('#component-slot').innerHTML=componentSelect(e.target.value,'',true);
 }
@@ -283,16 +290,99 @@ function taskForm(id,feedback,idea){
     else if(s.value==='done'||(s.value==='planned'&&+p.value>0))s.value='active';
   };
 }
+const feedbackKinds={review:'Отзыв',feature:'Новая функция',improvement:'Предложение по доработке',issue:'Ошибка'};
+function picturePicker(form){
+  const picker=form.querySelector('#picture-file'), panel=form.querySelector('#picture-preview');
+  const status=form.querySelector('#picture-status'), remove=form.querySelector('#remove-picture');
+  let serial=0, picture='',busy=false,problem='';
+  function clear(){
+    serial++;busy=false;picture=problem=picker.value='';
+    status.textContent='';panel.replaceChildren();remove.hidden=true;
+  }
+  async function prepare(file){
+    clear();
+    if(!file)return;
+    const turn=serial;
+    busy=true;remove.hidden=false;status.textContent='Готовим изображение…';
+    let bmp;
+    try{
+      if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Выберите PNG, JPEG или WebP.');
+      if(file.size>12*1024*1024)throw Error('Размер файла превышает 12 МБ.');
+      bmp=await createImageBitmap(file).catch(()=>{throw Error('Не удалось прочитать изображение.')});
+      if(turn!==serial)return;
+      const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{alpha:false});
+      for(let limit of [2560,2048,1600,1280,960]){
+        const scale=Math.min(1,limit/Math.max(bmp.width,bmp.height));
+        canvas.width=Math.max(1,Math.round(bmp.width*scale)); canvas.height=Math.max(1,Math.round(bmp.height*scale));
+        ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(bmp,0,0,canvas.width,canvas.height);
+        const result=canvas.toDataURL('image/jpeg',limit>=2048 ? 0.93 : 0.83).split(',')[1];
+        if(!result||result.length>1398100)continue;
+        picture=result;
+        const img=new Image();img.src='data:image/jpeg;base64,'+result;img.alt='Предпросмотр вложения';
+        panel.replaceChildren(img);
+        status.textContent=canvas.width+' × '+canvas.height+' · '+Math.ceil(result.length*3/4096)+' КБ';
+        return;
+      }
+      throw Error('Выберите изображение меньшего размера.');
+    }catch(e){if(serial===turn){problem=errorText(e);status.textContent=problem}}
+    finally{bmp?.close();if(serial===turn)busy=false}
+  }
+  picker.onchange=()=>prepare(picker.files[0]);
+  remove.onclick=clear;
+  form.addEventListener('paste',e=>{
+    const f=Array.from(e.clipboardData?.files||[]).find(x=>x.type.startsWith('image/'));
+    if(f){e.preventDefault();prepare(f)}
+  });
+  return ()=>{
+    if(busy)throw Error('Дождитесь подготовки изображения.');
+    if(problem)throw Error('Исправьте или уберите вложение.');
+    return picture;
+  };
+}
+async function loadPicture(f,slot){
+  try{
+    const data=demo?f.image_data:await api.photo(f.id);
+    if(!slot.isConnected)return;
+    if(!data?.startsWith('/9j/'))throw Error('Изображение недоступно.');
+    const img=new Image();img.alt='Изображение к отзыву';
+    img.src='data:image/jpeg;base64,'+data;
+    await img.decode();
+    const zoom=document.createElement('button');zoom.type='button';zoom.className='border';
+    zoom.textContent='Увеличить';
+    zoom.onclick=()=>{
+      const big=modal.classList.toggle('zoom');
+      zoom.textContent=big?'Уменьшить':'Увеличить';
+      if(big)slot.scrollIntoView({block:'start'});
+    };
+    const box=document.createElement('div');box.append(img);
+    slot.replaceChildren(box,zoom);
+  }catch{slot.textContent='Не удалось загрузить изображение. Откройте карточку повторно.'}
+}
 function reviewForm(id){
   const f=db.feedback.find(x=>x.id===id);
   if(!f) {
     const k=area||Object.keys(products).find(a=>Object.hasOwn(products[a],component))||'cloud';
-    show('Новый отзыв',`<form>
+    show('Отзыв или предложение',`<form>
+      ${select('Тип обращения','kind',feedbackKinds,'review')}
       <div class="pair">${select('Направление','area',areas,k)}<div id="component-slot">${componentSelect(k,component)}</div></div>
-      ${input('Тема','title')}${textArea('Опишите проблему или предложение')}
+      ${input('Тема','title')}
+      <label><span id="body-prompt">Описание</span><textarea name="body" required maxlength="4000" placeholder="Что вы делали и что заметили?"></textarea></label>
+      <label id="expected-box" hidden>Ожидаемый результат<textarea name="expected" maxlength="1500" placeholder="Как должна работать функция? Как проверить результат?" rows="2"></textarea></label>
+      <div class="picture-picker">
+        <label>Скриншот или фотография · необязательно
+          <input type="file" id="picture-file" accept="image/png,image/jpeg,image/webp"></label>
+        <small>PNG, JPEG или WebP до 12 МБ. Можно вставить из буфера обмена. Скройте конфиденциальные данные.</small>
+        <div id="picture-preview"></div><small id="picture-status" role="status"></small>
+        <button type="button" class="border" id="remove-picture" hidden>Убрать изображение</button>
+      </div>
       <details class="case"><summary>Данные проверки · необязательно</summary>
         <div id="facts">${factFields(k,component)}</div></details>
-      <small>Отзыв и данные проверки увидят разработчики и администраторы.</small>${actions('Отправить отзыв')}</form>`,async data=>{
+      <small>Текст и изображение увидите вы, разработчики и администраторы.</small>${actions('Отправить')}</form>`,async data=>{
+      const image=getPicture();
+      if(image)data.image_data=image;
+      if(data.kind==='review'){delete data.kind;delete data.expected}
+      if(!data.expected)delete data.expected;
       const observation={};
       for(const field in data){
         if(!field.startsWith('fact_'))continue;
@@ -305,6 +395,13 @@ function reviewForm(id){
       if(await save('feedback',data)){page='feedback';clearFilters();render()}
     });
     const form=$('dialog form');
+    const getPicture=picturePicker(form);
+    form.elements.kind.onchange=()=>{
+      const kind=form.elements.kind.value;
+      $('#expected-box').hidden=kind==='review';
+      $('#body-prompt').textContent=({feature:'Какую задачу должна решать функция?',improvement:'Что предлагаете изменить и зачем?',issue:'Как воспроизвести ошибку?',review:'Описание'})[kind];
+      form.elements.body.placeholder=kind==='feature'||kind==='improvement'?'Опишите сценарий использования и пользу':'Что вы делали и что заметили?';
+    };
     setupReport(form);
     form.addEventListener('change',e=>{
       const name=e.target.name;
@@ -325,14 +422,18 @@ function reviewForm(id){
   }
   const t=linked(f);
   const thread=db.replies.filter(r=>r.feedback_id===id).sort((a,b)=>a.created_at.localeCompare(b.created_at));
-  show('Отзыв',`<div class="detail">${topic(f.area)}${componentLabel(f)}
+  show(feedbackKinds[f.kind]||'Отзыв',`<div class="detail">${topic(f.area)}${componentLabel(f)}
     <h3>${esc(f.title)}</h3><small>${esc(member(f.author)?.name||'Автор')} · ${date(f.created_at,true)}</small>
-    <p>${esc(f.body)}</p>${factSummary(f)}
+    <p>${esc(f.body)}</p>
+    ${f.expected?`<p><b>Ожидаемый результат</b><br>${esc(f.expected)}</p>`:''}
+    ${f.has_image||f.image_data?'<div class="picture-slot" role="status">Загружаем изображение…</div>':''}
+    ${factSummary(f)}
     ${t?`<button class="link" data-act="task:${t.id}">${esc(t.title)} · ${t.progress}% ${pill(t.status)}${icon('arrow')}</button>`:staff()?
       `<form id="triage">${select('Статус','state',reviewStates,f.state)}${alertBox}<div class="pair"><button class="primary">Сохранить статус</button><button type="button" class="border" data-act="convert:${id}">В план ${icon('arrow')}</button></div></form>`:pill(f.state)}
     <hr><strong>Обсуждение</strong>
     ${thread.map(r=>`<article><small>${esc(member(r.author)?.name||'Участник')} · ${date(r.created_at,true)}</small><p>${esc(r.body)}</p></article>`).join('')}
     <form id="reply">${textArea('Комментарий','',2000)}${alertBox}<button class="primary">Отправить</button></form></div>`);
+  if($('.picture-slot'))loadPicture(f,$('.picture-slot'));
   if($('#triage'))bind($('#triage'),async data=>{await save('feedback',data,f)});
   bind($('#reply'),async data=>{
     if(await save('replies',{...data,feedback_id:id})) reviewForm(id);
@@ -343,30 +444,63 @@ function profile(){
   ${demo?`<p>Демонстрационный режим. Данные вымышлены и хранятся только в этом браузере. Для проверки прав выберите участника.</p>
   ${api.accounts().map(m=>`<button class="choice" data-act="user:${m.id}">${avatar(m.id)}${esc(m.name)}<small>${roles[m.role]}</small></button>`).join('')}
   <button class="border" data-act="reset">Сбросить демоданные</button>`:
-  '<button class="border" data-act="logout">'+icon('exit')+'Выйти</button>'}</div>`);
+  '<p>Логин · '+esc(api.email)+'</p><button class="primary" data-act="set-password">Задать или сменить пароль</button><button class="border" data-act="logout">'+icon('exit')+'Выйти</button>'}</div>`);
 }
 function screen(html){
   modal.close();modal.replaceChildren();db=me=null;
   app.innerHTML='<main class="auth">'+logo+html+'</main>';
 }
-function login(error='',manual=false,email=''){
+function login(message='',mode='password',email='',notice=false){
   const version=++epoch;
-  screen(`<h1>Вход в сервис</h1><p>Комплекс входного контроля данных ДЗЗ</p><form>
-    <label>Рабочая почта<input type="email" name="email" autocomplete="email" value="${esc(email)}" required></label>
-    ${manual?`<label>Одноразовый код<input name="token" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>
-    <button class="primary">Войти</button><button type="button" class="plain" data-act="logout">Войти по ссылке из письма</button>`:
-    '<button class="primary">Получить ссылку на почту</button><button type="button" class="plain" data-act="manual">У меня есть код от администратора</button>'}
-    ${manual&&error?'<p>'+esc(error)+'</p>':''}<div class="error" role="alert">${manual?'':esc(error)}</div></form>`);
+  const titles={password:'Вход в сервис',manual:'Вход по коду',mail:'Вход по ссылке',recover:'Восстановление пароля'};
+  const labels={password:'Войти',manual:'Войти',mail:'Получить ссылку',recover:'Отправить ссылку'};
+  screen(`<h1>${titles[mode]}</h1>
+    <p>${mode==='recover'?'Введите почту учётной записи. Ссылка позволит задать новый пароль.':'Комплекс входного контроля данных ДЗЗ'}</p>
+    <form>
+    <label>Логин · рабочая почта<input type="email" name="email" autocomplete="username" value="${esc(email)}" required maxlength="254"></label>
+    ${mode==='password'?'<label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>':''}
+    ${mode==='manual'?'<label>Одноразовый код<input name="token" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>':''}
+    ${notice?'<p role="status" class="auth-note">'+esc(message)+'</p>':''}
+    <div class="error" role="alert">${notice?'':esc(message)}</div>
+    <button class="primary">${labels[mode]}</button></form>
+    <div class="auth-options">
+    ${mode==='password'?'<button class="plain" data-act="recover">Забыли пароль?</button>':'<button class="plain" data-act="password">Войти с паролем</button>'}
+    ${mode!=='manual'?'<button class="plain" data-act="manual">У меня есть код от администратора</button>':''}
+    ${mode!=='mail'&&mode!=='recover'?'<button class="plain" data-act="mail">Войти по ссылке из письма</button>':''}
+    </div>
+    ${mode==='password'?'<small>Впервые здесь? Войдите по коду или ссылке, затем задайте пароль в профиле.</small>':''}`);
   bind($('form'),async data=>{
     try{
-      if(!manual){
-        await api.code(data.email);
-        if(version===epoch)login('Откройте ссылку из письма. Если вы получили код, введите его здесь.',true,data.email);
-      }else{
-        await api.login(data.email,data.token);
-        if(version===epoch)await sync();else api.logout();
+      if(mode==='mail'||mode==='recover'){
+        if(mode==='mail')await api.code(data.email);else await api.recover(data.email);
+        if(version===epoch)login(mode==='mail'?'Откройте ссылку из письма или введите полученный код.':'Если почта зарегистрирована и отправка доступна, на неё придёт ссылка. Проверьте спам. Если письма нет, запросите код у администратора.',mode==='mail'?'manual':'password',data.email,true);
+        return;
       }
+      if(mode==='manual')await api.login(data.email,data.token);
+      else await api.passwordLogin(data.email,data.password);
+      if(version===epoch)await sync();else api.logout();
     }catch(e){if(version===epoch) $('.error').textContent=errorText(e)}
+  });
+}
+function passwordForm(recovery=false){
+  const address=api.email;
+  const title=recovery?'Восстановление пароля':'Задать или сменить пароль';
+  const content=`<form id="new-password"><p>Логин · ${esc(address)}</p>
+    <label>Новый пароль<input type="password" name="password" required minlength="12" maxlength="72" autocomplete="new-password"></label>
+    <small>От 12 символов. Используйте отдельный пароль для «Геоконтроля».</small>
+    <label>Повторите пароль<input type="password" name="confirm" required minlength="12" maxlength="72" autocomplete="new-password"></label>
+    <div class="error" role="alert"></div>
+    <button class="primary">Сохранить пароль</button>
+    <button type="button" class="plain" data-act="${recovery?'logout':'close'}">Отмена</button></form>`;
+  if(recovery)screen('<h1>'+title+'</h1>'+content);else show(title,content);
+  bind($('#new-password'),async data=>{
+    if(data.password!==data.confirm)throw Error('Пароли не совпадают.');
+    if(data.password.trim().length<12)throw Error('Введите не менее 12 символов без крайних пробелов.');
+    if(new TextEncoder().encode(data.password).length>72)throw Error('Пароль превышает 72 байта. Сократите его.');
+    await api.setPassword(data.password);
+    api.logout(true);
+    clearFilters();page='plan';
+    login('Пароль сохранён. Войдите с новым паролем.','password',address,true);
   });
 }
 async function sync(){
@@ -425,7 +559,9 @@ document.addEventListener('click',async e=>{
     case 'plan':if(staff()&&proposal(id))taskForm(null,null,proposal(id));break;
     case 'review':reviewForm(id);break;
     case 'convert':taskForm(null,db.feedback.find(f=>f.id===id));break;
-    case 'manual':login('',true,$('input[name=email]').value);break;
+    case 'manual':case 'password':case 'recover':case 'mail':
+      if(!api.uid)login('',act,$('input[name=email]')?.value||'');break;
+    case 'set-password':if(!demo&&me)passwordForm();break;
     case 'invite':{
       if(demo||me?.role!=='admin')break;
       const addr=db.contacts.find(c=>c.id===id)?.email;
@@ -438,13 +574,13 @@ document.addEventListener('click',async e=>{
         if(actor!==api.uid||!modal.open)return;
         if(!await sync()||me?.role!=='admin')return;
         show('Код для входа',`<div class="detail"><p>${esc(result.email)}</p><h2>${esc(result.code)}</h2>
-          <p>Передайте одноразовый код по защищённому каналу. На странице входа выберите «У меня есть код от администратора».</p>
+          <p>Передайте одноразовый код по защищённому каналу. На странице входа выберите «У меня есть код от администратора». После входа задайте пароль в профиле.</p>
           <button class="primary" data-act="close">Закрыть</button></div>`);
       });break;
     }
     case 'member':{
       const m=member(id);
-      show('Участник',`<form>${input('Имя','name',m.name,80)}${select('Роль','role',roles,m.role)}${!demo&&!['admin','blocked'].includes(m.role)?'<button type="button" class="border" data-act="invite:'+m.id+'">Выдать код входа</button>':''}${actions()}</form>`,data=>save('members',data,m));break;
+      show('Участник',`<form><p>Логин · ${esc(db.contacts.find(c=>c.id===id)?.email)}</p>${input('Имя','name',m.name,80)}${select('Роль','role',roles,m.role)}${!demo&&!['admin','blocked'].includes(m.role)?'<button type="button" class="border" data-act="invite:'+m.id+'">Выдать код для входа или сброса пароля</button>':''}${actions()}</form>`,data=>save('members',data,m));break;
     }
     case 'profile':profile();break;
     case 'close':modal.close();break;
@@ -455,6 +591,7 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('input',e=>{
+  if(e.target.id==='find-member'){query=e.target.value;$('#directory').innerHTML=memberRows()}
   if(e.target.matches('#searchbar input')){query=e.target.value;results()}
 });
 modal.addEventListener('close',()=>{if(!modal.open)modal.replaceChildren()});
@@ -470,8 +607,9 @@ try{
     history.replaceState(null,'',location.pathname);
     screen('<p>Проверяем ссылку…</p>');
     api.accept(link).then(email=>{
+      if(link.get('type')==='recovery')return passwordForm(true);
       screen('<h1>Вход в сервис</h1><p>'+esc(email)+'</p><button class="primary" data-act="sync">Продолжить</button><button class="plain" data-act="logout">Другой адрес</button>');
     }).catch(e=>login(errorText(e))).finally(()=>{link.delete('access_token');link.delete('refresh_token')});
   }else start();
-  if(!demo)setInterval(()=>{if(api.uid&&me&&!document.hidden&&!modal.open&&!searchOpen)sync()},60000);
+  if(!demo)setInterval(()=>{if(api.uid&&me&&!document.hidden&&!modal.open&&!searchOpen&&document.activeElement?.id!=='find-member')sync()},60000);
 }catch(e){screen('<p>'+esc(errorText(e))+'</p>')}

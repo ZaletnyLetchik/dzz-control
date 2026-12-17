@@ -274,3 +274,34 @@ dialog form:has([name=criteria]) textarea{min-height:64px}
   .triple{grid-template-columns:1fr}
   .observation dl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 }
+
+.auth{margin:clamp(22px,9vh,95px) auto;gap:14px}
+.auth p,.auth small,.picture-picker small{color:#53647c;line-height:1.45}
+.auth .brand{margin-bottom:5px}
+.auth .primary,#new-password .primary{min-height:42px}
+.auth .error:empty,#new-password .error:empty,#picture-status:empty{display:none}
+.auth-options{display:grid;gap:2px;border-top:1px solid var(--line);padding-top:10px}
+.auth-options .plain{color:#234dad;white-space:normal;height:auto;padding:7px}
+.auth-note{background:#edf4ff;padding:12px;border-radius:8px}
+.directory{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px}
+.directory input{max-width:380px}
+.directory button{flex:none}
+.no-member{padding:24px;color:var(--muted)}
+.record.member span{overflow-wrap:anywhere;min-width:0}
+.picture-picker{display:grid;gap:7px;border-radius:12px;background:#f4f7fc;padding:12px}
+.picture-picker input{background:#fff;font-size:13px}
+.picture-picker input::file-selector-button{border:0;border-radius:5px;padding:5px 9px;margin-right:8px;background:#e8efff;color:#254fb2;cursor:pointer}
+.picture-picker button,.picture-slot button{justify-self:start}
+.picture-slot{display:grid;gap:8px;min-width:0}
+.picture-slot>div{max-height:50vh;overflow:auto;border-radius:8px;background:#f5f7fb}
+.picture-slot img,#picture-preview img{display:block;max-width:100%;margin:auto;object-fit:contain}
+#picture-preview img{max-height:180px;border-radius:5px}
+dialog.zoom{width:min(1200px,96vw)}
+.zoom .picture-slot img{max-width:none}
+.zoom .picture-slot>div{max-height:72vh}
+#expected-box[hidden],#remove-picture[hidden]{display:none}
+@media(max-width:600px){
+ .auth{padding:22px}
+ .directory{flex-direction:column;align-items:stretch}
+ .directory input{max-width:none}
+}

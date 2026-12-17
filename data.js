@@ -29,6 +29,14 @@ function online() {
         if(res.status===403)throw Error('Выдача кода недоступна для этой учётной записи.');
         throw Error('Код не выдан. Обновите список команды и повторите попытку.');
       }
+      if(path==='/auth/v1/token?grant_type=password')throw Error('Проверьте логин и пароль. Для первого входа используйте ссылку или код.');
+      if(path==='/auth/v1/recover')throw Error('Письмо не отправлено. Запросите код входа у администратора.');
+      if(path==='/auth/v1/user' && method==='PUT'){
+        if(result?.error_code==='same_password')throw Error('Укажите пароль, отличный от прежнего.');
+        if(res.status===401||res.status===403)throw Error('Войдите снова и повторите смену пароля.');
+        throw Error('Пароль не изменён. Попробуйте другой пароль или запросите новую ссылку.');
+      }
+      if(res.status===413)throw Error('Размер вложения превышает лимит.');
       if(res.status===409) throw Error(conflict);
       if(path==='/auth/v1/verify') throw Error('Код неверный или устарел.');
       if(path==='/auth/v1/otp') throw Error('Не удалось отправить код. Проверьте адрес или обратитесь к администратору.');
@@ -47,16 +55,31 @@ function online() {
       await refreshing;
     }
   }
+  const reviewColumns='id,author,created_at,area,title,body,state,component,observation,kind,expected,has_image';
   async function rows(table){
     const data=[];
     for(;;){
-      const page=await request('/rest/v1/'+table+'?select=*&order=id&limit=500&offset='+data.length,undefined,'GET',true);
+      const page=await request('/rest/v1/'+table+'?select='+(table==='feedback'?reviewColumns:'*')+'&order=id&limit=500&offset='+data.length,undefined,'GET',true);
       data.push(...page);
       if(page.length<500) return data;
     }
   }
   return {
     get uid(){return session?.user.id},
+    get email(){return session?.user.email},
+    async passwordLogin(email,password){
+      session=await request('/auth/v1/token?grant_type=password',{email,password});
+    },
+    recover:email=>request('/auth/v1/recover',{email}),
+    async setPassword(password){
+      await ensure();
+      await request('/auth/v1/user',{password},'PUT',true);
+    },
+    async photo(id){
+      await ensure();
+      const found=await request('/rest/v1/feedback?select=image_data&id=eq.'+encodeURIComponent(id),undefined,'GET',true);
+      return found[0]?.image_data;
+    },
     code: email=>request('/auth/v1/otp',{email,create_user:false}),
     async accept(link){
       const access_token=link.get('access_token'), refresh_token=link.get('refresh_token');
@@ -74,8 +97,8 @@ function online() {
       return request('/functions/v1/team-code',fields,'POST',true);
     },
     async login(email,token){session=await request('/auth/v1/verify',{email,token,type:'email'})},
-    logout(){
-      if(session) request('/auth/v1/logout?scope=local',undefined,'POST',true).catch(()=>{});
+    logout(all=false){
+      if(session) request('/auth/v1/logout?scope='+(all?'global':'local'),undefined,'POST',true).catch(()=>{});
       session=null;
     },
     async read(){
@@ -91,6 +114,7 @@ function online() {
       await ensure();
       let path='/rest/v1/'+table;
       if(old) path+='?id=eq.'+old.id+(old.revision?'&revision=eq.'+old.revision:'');
+      if(table==='feedback')path+=(old?'&':'?')+'select=id';
       const rows=await request(path,fields,old?'PATCH':'POST',true);
       if(rows?.length!==1) throw Error(conflict);
     }
