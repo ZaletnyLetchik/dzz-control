@@ -7,6 +7,7 @@ const paths={
   releases:'M3 4v7l10 10 8-8L11 3H4a1 1 0 0 0-1 1z M8 8h.1',
   team:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a4 4 0 0 1 0 7 M22 21v-2a5 5 0 0 0-4-5',
   down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',left:'m15 6-6 6 6 6',
+  photo:'M3 5h18v14H3z M3 16l5-6 4 5 3-3 6 6 M16 8h.1',
   plus:'M12 5v14 M5 12h14',close:'M6 6l12 12M18 6 6 18',
   cloud:'M7.5 19h10a5 5 0 1 0-.3-10A7 7 0 1 0 7.5 19Z',
   geo:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M12 2v4 M12 18v4 M2 12h4 M18 12h4 M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
@@ -97,7 +98,7 @@ function render(){
   if(team&&me.role!=='admin') {page='plan';clearFilters();return render()}
   const sub=releases?'Последние известные версии по материалам проектов. Установки на рабочих местах требуют сверки.':roadmap?'Планирование по направлениям · Облачность, привязка и дефекты':plan?'Комплекс входного контроля данных ДЗЗ':team?'Учётные записи, логины и права доступа':staff()?'Обращения пользователей комплекса входного контроля ДЗЗ':'Ваши обращения и ответы разработчиков';
   app.innerHTML=header()+`<main class="wrap"><div class="heading"><div><h1>${pages[page]}</h1><p>${sub}</p></div>
-  ${releases?(staff()?'<button class="primary" data-act="edit-release">'+icon('plus',20)+'Добавить версию</button>':''):team||roadmap?'':`<button class="primary" data-act="${plan&&staff()?'task':'review'}">${icon('plus',20)}${plan&&staff()?'Новая доработка':'Отзыв или предложение'}</button>`}</div>
+  ${me.role==='user'&&(plan||page==='feedback')?`<div class="issue-actions"><button class="primary" data-act="issue">${icon('photo')}Сообщить о неисправности</button><button class="border" data-act="review">Отзыв или предложение</button></div>`:releases?(staff()?'<button class="primary" data-act="edit-release">'+icon('plus',20)+'Добавить версию</button>':''):team||roadmap?'':`<button class="primary" data-act="${plan&&staff()?'task':'review'}">${icon('plus',20)}${plan&&staff()?'Новая доработка':'Отзыв или предложение'}</button>`}</div>
   ${demo&&!team?`<p class="demo-note">${db.snapshot===3?'Демо · Сроки, исполнители, отзывы и ход работ условны.':'Открыты прежние демоданные. Обновлённые примеры доступны через «Демо» → «Сбросить демоданные».'}</p>`:''}
   ${team?teamList():roadmap?priorities():releases?releasePage():metrics()+'<section>'+toolbar()+'<div id="results"></div></section>'}
   </main>`;
@@ -168,8 +169,10 @@ function taskList(rows){
     <b>${t.progress}%</b>${pill(t.status)}</button>`).join('');
 }
 function feedbackList(rows){
+  const withPictures=new Set(db.replies.filter(r=>r.has_image||r.screenshots?.length).map(r=>r.feedback_id));
+  for(const f of rows)if(f.has_image||f.image_data)withPictures.add(f.id);
   return rows.sort((a,b)=>b.created_at.localeCompare(a.created_at)).map(f=>`<button class="record review" data-act="review:${f.id}">
-    ${topic(f.area)}<span class="snippet"><strong>${esc(f.title)}</strong><small>${esc([feedbackKinds[f.kind]||'Отзыв',f.has_image||f.image_data?'С изображением':'',productTitles[f.component],f.observation?.method,f.observation?.result||f.observation?.verdict,f.body].filter(Boolean).join(' · '))}</small></span>
+    ${topic(f.area)}<span class="snippet"><strong>${esc(f.title)}</strong><small>${esc([feedbackKinds[f.kind]||'Отзыв',withPictures.has(f.id)?'Со скриншотами':'',productTitles[f.component],f.observation?.method,f.observation?.result||f.observation?.verdict,f.body].filter(Boolean).join(' · '))}</small></span>
     <span class="person">${avatar(f.author)}${esc(member(f.author)?.name||'Автор')}</span>
     <span>${date(f.created_at,true)}</span>${pill(stateOf(f))}</button>`).join('');
 }
@@ -292,25 +295,21 @@ function taskForm(id,feedback,idea){
   };
 }
 const feedbackKinds={review:'Отзыв',feature:'Новая функция',improvement:'Предложение по доработке',issue:'Ошибка'};
-function picturePicker(form){
-  const picker=form.querySelector('#picture-file'), panel=form.querySelector('#picture-preview');
-  const status=form.querySelector('#picture-status'), remove=form.querySelector('#remove-picture');
-  let serial=0, picture='',busy=false,problem='';
-  function clear(){
-    serial++;busy=false;picture=problem=picker.value='';
-    status.textContent='';panel.replaceChildren();remove.hidden=true;
-  }
-  async function prepare(file){
-    clear();
-    if(!file)return;
-    const turn=serial;
-    busy=true;remove.hidden=false;status.textContent='Готовим изображение…';
+function pictureFields(){
+  return `<div class="picture-picker">
+    <button class="border add-picture" type="button" id="attach-picture">${icon('photo')} Прикрепить скриншот</button>
+    <input type="file" id="picture-file" multiple hidden aria-label="Скриншоты или фотографии" accept="image/png,image/jpeg,image/webp">
+    <small>До 3 снимков по 12 МБ. PNG, JPEG или WebP. Можно вставить через Ctrl+V. Скройте конфиденциальные данные.</small>
+    <div id="picture-preview"></div><small id="picture-status" role="status"></small>
+    <button type="button" class="plain" id="remove-picture" hidden>Очистить</button>
+  </div>`;
+}
+async function encodePicture(file){
     let bmp;
     try{
       if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Выберите PNG, JPEG или WebP.');
       if(file.size>12*1024*1024)throw Error('Размер файла превышает 12 МБ.');
       bmp=await createImageBitmap(file).catch(()=>{throw Error('Не удалось прочитать изображение.')});
-      if(turn!==serial)return;
       const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{alpha:false});
       for(let limit of [2560,2048,1600,1280,960]){
         const scale=Math.min(1,limit/Math.max(bmp.width,bmp.height));
@@ -319,69 +318,102 @@ function picturePicker(form){
         ctx.drawImage(bmp,0,0,canvas.width,canvas.height);
         const result=canvas.toDataURL('image/jpeg',limit>=2048 ? 0.93 : 0.83).split(',')[1];
         if(!result||result.length>1398100)continue;
-        picture=result;
-        const img=new Image();img.src='data:image/jpeg;base64,'+result;img.alt='Предпросмотр вложения';
-        panel.replaceChildren(img);
-        status.textContent=canvas.width+' × '+canvas.height+' · '+Math.ceil(result.length*3/4096)+' КБ';
-        return;
+        return result;
       }
       throw Error('Выберите изображение меньшего размера.');
-    }catch(e){if(serial===turn){problem=errorText(e);status.textContent=problem}}
-    finally{bmp?.close();if(serial===turn)busy=false}
+    }finally{bmp?.close()}
+}
+function picturePicker(form){
+  const picker=form.querySelector('#picture-file'), panel=form.querySelector('#picture-preview');
+  const status=form.querySelector('#picture-status'), remove=form.querySelector('#remove-picture');
+  const add=form.querySelector('#attach-picture');
+  const pictures=[];
+  let busy=false,problem='';
+  function draw(){
+    panel.replaceChildren();
+    pictures.forEach((data,i)=>{
+      const tile=document.createElement('div'), img=new Image(), button=document.createElement('button');
+      img.src='data:image/jpeg;base64,'+data;img.alt='Скриншот '+(i+1);
+      button.type='button';button.innerHTML=icon('close',16);
+      button.setAttribute('aria-label','Убрать скриншот '+(i+1));
+      button.disabled=busy;
+      button.onclick=()=>{pictures.splice(i,1);problem='';draw()};
+      tile.append(img,button);panel.append(tile);
+    });
+    status.textContent=busy?'Готовим изображения…':problem|| (pictures.length?'Прикреплено '+pictures.length+' из 3':'');
+    remove.hidden=busy||(!pictures.length&&!problem);
+    add.disabled=busy||pictures.length>=3;
   }
-  picker.onchange=()=>prepare(picker.files[0]);
-  remove.onclick=clear;
+  async function prepare(files){
+    if(!files.length||busy)return;
+    if(files.length+pictures.length>3){
+      problem='Можно прикрепить до трёх снимков. Уберите лишние или отправьте остальные в комментарии.';
+      draw();return;
+    }
+    busy=true;problem='';draw();
+    try{
+      const batch=[];
+      for(const file of files)batch.push(await encodePicture(file));
+      pictures.push(...batch);
+    }catch(e){problem=errorText(e)}
+    finally{busy=false;draw()}
+  }
+  add.onclick=()=>picker.click();
+  picker.onchange=()=>{const files=Array.from(picker.files);picker.value='';prepare(files)};
+  remove.onclick=()=>{pictures.length=0;problem='';draw()};
   form.addEventListener('paste',e=>{
-    const f=Array.from(e.clipboardData?.files||[]).find(x=>x.type.startsWith('image/'));
-    if(f){e.preventDefault();prepare(f)}
+    const files=Array.from(e.clipboardData?.files||[]).filter(f=>f.type.startsWith('image/'));
+    if(files.length){e.preventDefault();prepare(files)}
   });
   return ()=>{
-    if(busy)throw Error('Дождитесь подготовки изображения.');
-    if(problem)throw Error('Исправьте или уберите вложение.');
-    return picture;
+    if(busy)throw Error('Дождитесь подготовки изображений.');
+    if(problem&&!pictures.length)throw Error('Исправьте или уберите вложение.');
+    return pictures.slice();
   };
 }
-async function loadPicture(f,slot){
+async function loadPicture(item,slot,reply=false){
   try{
-    const data=demo?f.image_data:await api.photo(f.id);
+    slot.textContent='Загружаем изображения…';
+    const pictures=demo?(reply?item.screenshots:[item.image_data,...(item.extra_images||[])]):await api.photos(item.id,reply);
     if(!slot.isConnected)return;
-    if(!data?.startsWith('/9j/'))throw Error('Изображение недоступно.');
-    const img=new Image();img.alt='Изображение к отзыву';
-    img.src='data:image/jpeg;base64,'+data;
-    await img.decode();
-    const zoom=document.createElement('button');zoom.type='button';zoom.className='border';
-    zoom.textContent='Увеличить';
-    zoom.onclick=()=>{
-      const big=modal.classList.toggle('zoom');
-      zoom.textContent=big?'Уменьшить':'Увеличить';
-      if(big)slot.scrollIntoView({block:'start'});
-    };
-    const box=document.createElement('div');box.append(img);
-    slot.replaceChildren(box,zoom);
-  }catch{slot.textContent='Не удалось загрузить изображение. Откройте карточку повторно.'}
+    if(!pictures?.length)throw Error('Нет изображения');
+    const gallery=document.createDocumentFragment();
+    for(const [i,data] of pictures.entries()){
+      if(!data?.startsWith('/9j/'))throw Error('Изображение недоступно.');
+      const img=new Image();img.alt='Скриншот '+(i+1);
+      img.src='data:image/jpeg;base64,'+data;
+      await img.decode();
+      const zoom=document.createElement('button');zoom.type='button';zoom.className='border';
+      zoom.textContent='Увеличить';
+      const box=document.createElement('div');box.append(img);
+      zoom.onclick=()=>{
+        const big=box.classList.toggle('enlarged');
+        modal.classList.toggle('zoom',!!modal.querySelector('.enlarged'));
+        zoom.textContent=big?'Уменьшить':'Увеличить';
+        if(big)box.scrollIntoView({block:'center'});
+      };
+      gallery.append(box,zoom);
+    }
+    slot.replaceChildren(gallery);
+  }catch{slot.textContent='Не удалось загрузить снимки. Откройте карточку повторно.'}
 }
-function reviewForm(id){
+function reviewForm(id,initialKind='review'){
   const f=db.feedback.find(x=>x.id===id);
   if(!f) {
     const k=area||Object.keys(products).find(a=>Object.hasOwn(products[a],component))||'cloud';
-    show('Отзыв или предложение',`<form>
-      ${select('Тип обращения','kind',feedbackKinds,'review')}
+    show(initialKind==='issue'?'Сообщить о неисправности':'Отзыв или предложение',`<form>
+      ${select('Тип обращения','kind',feedbackKinds,initialKind)}
       <div class="pair">${select('Направление','area',areas,k)}<div id="component-slot">${componentSelect(k,component)}</div></div>
       ${input('Тема','title')}
       <label><span id="body-prompt">Описание</span><textarea name="body" required maxlength="4000" placeholder="Что вы делали и что заметили?"></textarea></label>
       <label id="expected-box" hidden>Ожидаемый результат<textarea name="expected" maxlength="1500" placeholder="Как должна работать функция? Как проверить результат?" rows="2"></textarea></label>
-      <div class="picture-picker">
-        <label>Скриншот или фотография · необязательно
-          <input type="file" id="picture-file" accept="image/png,image/jpeg,image/webp"></label>
-        <small>PNG, JPEG или WebP до 12 МБ. Можно вставить из буфера обмена. Скройте конфиденциальные данные.</small>
-        <div id="picture-preview"></div><small id="picture-status" role="status"></small>
-        <button type="button" class="border" id="remove-picture" hidden>Убрать изображение</button>
-      </div>
+      ${pictureFields()}
       <details class="case"><summary>Данные проверки · необязательно</summary>
         <div id="facts">${factFields(k,component)}</div></details>
-      <small>Текст и изображение увидите вы, разработчики и администраторы.</small>${actions('Отправить')}</form>`,async data=>{
-      const image=getPicture();
+      <small>Текст и изображения увидите вы, разработчики и администраторы.</small>${actions('Отправить')}</form>`,async data=>{
+      const [image,...other]=getPicture();
       if(image)data.image_data=image;
+      if(other.length)data.extra_images=other;
       if(data.kind==='review'){delete data.kind;delete data.expected}
       if(!data.expected)delete data.expected;
       const observation={};
@@ -403,6 +435,7 @@ function reviewForm(id){
       $('#body-prompt').textContent=({feature:'Какую задачу должна решать функция?',improvement:'Что предлагаете изменить и зачем?',issue:'Как воспроизвести ошибку?',review:'Описание'})[kind];
       form.elements.body.placeholder=kind==='feature'||kind==='improvement'?'Опишите сценарий использования и пользу':'Что вы делали и что заметили?';
     };
+    form.elements.kind.onchange();
     setupReport(form);
     form.addEventListener('change',e=>{
       const name=e.target.name;
@@ -432,12 +465,23 @@ function reviewForm(id){
     ${t?`<button class="link" data-act="task:${t.id}">${esc(t.title)} · ${t.progress}% ${pill(t.status)}${icon('arrow')}</button>`:staff()?
       `<form id="triage">${select('Статус','state',reviewStates,f.state)}${alertBox}<div class="pair"><button class="primary">Сохранить статус</button><button type="button" class="border" data-act="convert:${id}">В план ${icon('arrow')}</button></div></form>`:pill(f.state)}
     <hr><strong>Обсуждение</strong>
-    ${thread.map(r=>`<article><small>${esc(member(r.author)?.name||'Участник')} · ${date(r.created_at,true)}</small><p>${esc(r.body)}</p></article>`).join('')}
-    <form id="reply">${textArea('Комментарий','',2000)}${alertBox}<button class="primary">Отправить</button></form></div>`);
-  if($('.picture-slot'))loadPicture(f,$('.picture-slot'));
+    ${thread.map(r=>`<article><small>${esc(member(r.author)?.name||'Участник')} · ${date(r.created_at,true)}</small><p>${esc(r.body)}</p>
+      ${r.has_image||r.screenshots?.length?'<div class="picture-slot"><button type="button" class="border" data-act="shots:'+r.id+'">Показать скриншоты</button></div>':''}</article>`).join('')}
+    <form id="reply">${textArea('Комментарий','',2000,false)}${pictureFields()}${alertBox}<button class="primary">Отправить</button></form></div>`);
+  if(f.has_image||f.image_data)loadPicture(f,$('.detail > .picture-slot'));
+  const getReplyPictures=picturePicker($('#reply'));
   if($('#triage'))bind($('#triage'),async data=>{await save('feedback',data,f)});
   bind($('#reply'),async data=>{
-    if(await save('replies',{...data,feedback_id:id})) reviewForm(id);
+    const shots=getReplyPictures();
+    if(shots.length){
+      data.screenshots=shots;
+      data.body||=shots.length===1?'Скриншот':'Скриншоты';
+    }else if(!data.body)throw Error('Напишите комментарий или прикрепите скриншот.');
+    if(await save('replies',{...data,feedback_id:id})){
+      reviewForm(id);
+      const last=modal.querySelector('article:last-of-type');
+      last?.scrollIntoView({block:'nearest'});
+    }
   });
 }
 function profile(){
@@ -563,6 +607,12 @@ document.addEventListener('click',async e=>{
     case 'task':taskForm(id);break;
     case 'plan':if(staff()&&proposal(id))taskForm(null,null,proposal(id));break;
     case 'review':reviewForm(id);break;
+    case 'issue':reviewForm(null,'issue');break;
+    case 'shots':{
+      const r=db.replies.find(row=>row.id===id);
+      if(r)await loadPicture(r,btn.parentElement,true);
+      break;
+    }
     case 'convert':taskForm(null,db.feedback.find(f=>f.id===id));break;
     case 'manual':case 'password':case 'recover':case 'mail':
       if(!api.uid)login('',act,$('input[name=email]')?.value||'');break;

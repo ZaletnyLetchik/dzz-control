@@ -59,7 +59,7 @@ function online() {
   async function rows(table){
     const data=[];
     for(;;){
-      const page=await request('/rest/v1/'+table+'?select='+(table==='feedback'?reviewColumns:'*')+'&order=id&limit=500&offset='+data.length,undefined,'GET',true);
+      const page=await request('/rest/v1/'+table+'?select='+(table==='feedback'?reviewColumns:table==='replies'?'id,feedback_id,author,created_at,body,has_image':'*')+'&order=id&limit=500&offset='+data.length,undefined,'GET',true);
       data.push(...page);
       if(page.length<500) return data;
     }
@@ -75,10 +75,12 @@ function online() {
       await ensure();
       await request('/auth/v1/user',{password},'PUT',true);
     },
-    async photo(id){
+    async photos(id,reply){
       await ensure();
-      const found=await request('/rest/v1/feedback?select=image_data&id=eq.'+encodeURIComponent(id),undefined,'GET',true);
-      return found[0]?.image_data;
+      const path=reply?'replies?select=screenshots':'feedback?select=image_data,extra_images';
+      const [row]=await request('/rest/v1/'+path+'&id=eq.'+encodeURIComponent(id),undefined,'GET',true);
+      if(!row)return [];
+      return reply?row.screenshots:[row.image_data,...row.extra_images];
     },
     code: email=>request('/auth/v1/otp',{email,create_user:false}),
     async accept(link){
@@ -114,7 +116,7 @@ function online() {
       await ensure();
       let path='/rest/v1/'+table;
       if(old) path+='?id=eq.'+old.id+(old.revision?'&revision=eq.'+old.revision:'');
-      if(table==='feedback')path+=(old?'&':'?')+'select=id';
+      if(table==='feedback'||table==='replies')path+=(old?'&':'?')+'select=id';
       const rows=await request(path,fields,old?'PATCH':'POST',true);
       if(rows?.length!==1) throw Error(conflict);
     }
