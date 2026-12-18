@@ -105,10 +105,10 @@ function online() {
       await ensure();
       const members=await rows('members'), role=members.find(m=>m.id===this.uid)?.role;
       if(!activeRoles.includes(role)) return {members};
-      const [tasks,feedback,replies,contacts,catalogRows]=await Promise.all([
-        rows('tasks'), rows('feedback'), rows('replies'), role==='admin'?rows('contacts'):[], rows('priority_catalog')
+      const [tasks,feedback,replies,contacts,catalogRows,releases]=await Promise.all([
+        rows('tasks'), rows('feedback'), rows('replies'), role==='admin'?rows('contacts'):[], rows('priority_catalog'), rows('releases')
       ]);
-      return {members,tasks,feedback,replies,contacts,catalog:catalogRows[0]?.content};
+      return {members,tasks,feedback,replies,contacts,releases,catalog:catalogRows[0]?.content};
     },
     async write(table,fields,old){
       await ensure();

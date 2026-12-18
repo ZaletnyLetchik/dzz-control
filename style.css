@@ -184,7 +184,7 @@ article small{margin-bottom:6px}
   .metric{display:flex;flex-direction:column-reverse;border-radius:10px;text-align:center;padding:11px 1px}
   .ring{margin:auto}.summary{font-size:12px}.summary small{display:none}
   .switch button{font-size:12px;gap:4px;padding:0 6px}.switch svg,.filters .border svg:not(.square svg){display:none}
-  .switch button:last-child{font-size:0;gap:0}.switch button:last-child svg,.filters button.square svg{display:block}
+  .tools .switch button:last-child{font-size:0;gap:0}.switch button:last-child svg,.filters button.square svg{display:block}
   .tools{padding:10px 8px;gap:8px}.filters button{font-size:12px}.filters button.square{width:32px}
   .chart{--fixed:42vw}.task .taskname,.fixed>span:first-child{padding:0 7px;white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:12px}
   .task{height:61px}.group .fixed{padding-left:6px;gap:5px;font-size:12px}.group svg:nth-child(2){display:none}
@@ -305,3 +305,46 @@ dialog.zoom{width:min(1200px,96vw)}
  .directory{flex-direction:column;align-items:stretch}
  .directory input{max-width:none}
 }
+/* Release catalog and change history */
+.rel-tools,.rel-meta,.rel-title,.history,.rel-link{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rel-tools,.rel-meta,.rel-title{justify-content:space-between}
+.rel-tools .priority-tabs{margin:0}
+.rel-count{color:#53647c;font-size:13px;margin:17px 0 10px}
+.rel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.rel-card,.rel-body,.rel-info{display:flex;flex-direction:column;align-items:stretch;overflow-wrap:anywhere}
+.rel-head{padding:20px 22px 17px;background:linear-gradient(112deg,var(--soft),#fff)}
+.rel-title{justify-content:flex-start;margin:14px 0 7px;gap:8px 12px}
+.rel-title h2{font-size:20px}
+.rel-title strong{background:var(--soft);color:var(--deep);font-size:14px;border:1px solid var(--track);border-radius:7px;padding:4px 9px}
+.rel-meta>span:last-child,.rel-info small,.rel-entry small,.rel-head small{font-size:13px;color:#586983}
+.rel-body{padding:17px 22px 0;flex:1}
+.rel-body p,.rel-info p,.change-list{line-height:1.55;color:#42536d;white-space:pre-wrap}
+.rel-body h3,.rel-info h3{margin:16px 0 6px;font-size:14px}
+.change-list{margin:0;padding:0 0 0 18px}
+.change-list li+li{margin-top:5px}
+.change-list li::marker{color:var(--accent)}
+.rel-link{color:#2555c9;font-weight:600;justify-content:start;text-align:left}
+.rel-card .rel-link{align-self:flex-start;margin:16px 22px 20px}
+.rel-link:hover{text-decoration:underline}
+.rel-entry{display:grid;grid-template-columns:160px 1fr;gap:22px;padding:22px;overflow-wrap:anywhere}
+.rel-entry+.rel-entry{border-top:1px solid var(--line)}
+.rel-entry small,.rel-info small{display:block;margin-top:8px}
+.rel-entry .rel-link{margin-bottom:10px;font-size:16px}
+dialog:has(.rel-info),dialog:has(.release-form){width:min(650px,95vw)}
+.rel-info small+p,.rel-info footer{margin-top:18px}
+.rel-info footer{padding-top:15px;border-top:1px solid var(--line)}
+.history button:disabled{background:var(--light);color:var(--blue)}
+@media(max-width:1260px){.top .profile>span:nth-child(2){display:none}.top{gap:16px}.top nav{gap:12px}}
+@media(max-width:1070px){.top nav svg{display:none}.top nav{gap:10px}}
+@media(max-width:900px){
+ .top{height:auto;flex-wrap:wrap;gap:0;padding-top:12px}
+ .top nav{order:3;flex:1 0 100%;height:50px;justify-content:space-between;overflow-x:auto;max-width:100%}
+}
+@media(max-width:760px){.rel-grid{grid-template-columns:1fr}.rel-entry{grid-template-columns:minmax(0,1fr);gap:10px}.rel-entry>div:first-child{display:flex;align-items:center;justify-content:space-between}.rel-entry small{margin-top:4px}}
+@media(max-width:610px){
+ .top nav{gap:12px}.rel-switch{display:grid;width:100%;grid-template-columns:1fr 1.3fr}
+ .rel-switch button{white-space:normal;padding:5px;font-size:12px}
+ .rel-head,.rel-entry{padding:16px}.rel-body{padding:14px 16px 0}.rel-card .rel-link{margin:14px 16px 18px}
+ .rel-info footer{flex-wrap:wrap}
+}
+@media(max-width:420px){.top nav{display:grid;grid-template-columns:repeat(3,auto);height:auto;gap:0 10px;padding-block:6px;justify-content:space-around}.top nav button{min-height:34px;font-size:12px}}

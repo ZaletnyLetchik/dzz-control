@@ -4,6 +4,7 @@ const app=$('#app'), modal=$('#modal');
 const paths={
   chart:'M3 4v16h18 M7 6h7v2H7z M11 12h9v2h-9z',
   chat:'M20 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4z M7 9h9 M7 13h6',
+  releases:'M3 4v7l10 10 8-8L11 3H4a1 1 0 0 0-1 1z M8 8h.1',
   team:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a4 4 0 0 1 0 7 M22 21v-2a5 5 0 0 0-4-5',
   down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',left:'m15 6-6 6 6 6',
   plus:'M12 5v14 M5 12h14',close:'M6 6l12 12M18 6 6 18',
@@ -25,7 +26,7 @@ const areas={cloud:'Облачность',geo:'Привязка',defect:'Деф�
 const roles={user:'Пользователь', editor:'Разработчик',admin:'Администратор',pending:'Ожидает доступа',blocked:'Заблокирован'};
 const states={planned:'В плане',active:'В работе',check:'На проверке',done:'Готово'};
 const reviewStates={new:'Новый',review:'На рассмотрении',declined:'Отклонён'};
-const pages={plan:'План доработок',feedback:'Отзывы',priorities:'Приоритеты',team:'Команда'};
+const pages={plan:'План доработок',feedback:'Отзывы',priorities:'Приоритеты',releases:'Релизы',team:'Команда'};
 const months='Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь'.split(' ');
 const firstDay=d=>new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(),1));
 const date=(v,year=false)=>new Date(v).toLocaleDateString('ru-RU',{timeZone:'UTC',day:'2-digit',month:'short',...(year?{year:'numeric'}:{})}).replace(' г.','');
@@ -59,7 +60,7 @@ function header(){
   const unread=db.feedback.filter(f=>stateOf(f)==='new').length;
   return `<header><div class="wrap top">${logo}<nav>
   ${Object.entries(pages).filter(([k])=>k!=='team'||me.role==='admin').map(([k,label],i)=>
-    `<button data-act="page:${k}" class="${page===k?'current':''}">${icon(['chart','chat','list','team'][i])}${label}${k==='feedback'&&unread?`<span class="count">${unread}</span>`:''}</button>`).join('')}
+    `<button data-act="page:${k}" class="${page===k?'current':''}">${icon(['chart','chat','list','releases','team'][i])}${label}${k==='feedback'&&unread?`<span class="count">${unread}</span>`:''}</button>`).join('')}
   </nav><div class="account">
   ${demo?'<button class="demo" data-act="profile" title="Вымышленные данные хранятся в этом браузере">Демо</button>':''}
   ${button('sync','refresh','Обновить данные')}
@@ -92,15 +93,15 @@ function toolbar(){
   <div id="searchbar" ${searchOpen?'':'hidden'}>${icon('search')}<input type="search" aria-label="Поиск" placeholder="Поиск по тексту, компоненту или данным проверки" value="${esc(query)}">${button('search','close','Закрыть поиск')}</div>`;
 }
 function render(){
-  const plan=page==='plan', team=page==='team', roadmap=page==='priorities';
+  const plan=page==='plan', team=page==='team', roadmap=page==='priorities', releases=page==='releases';
   if(team&&me.role!=='admin') {page='plan';clearFilters();return render()}
-  const sub=roadmap?'Материалы на 16.12.2026 · Облачность, привязка и дефекты':plan?'Комплекс входного контроля данных ДЗЗ':team?'Учётные записи, логины и права доступа':staff()?'Обращения пользователей комплекса входного контроля ДЗЗ':'Ваши обращения и ответы разработчиков';
+  const sub=releases?'Последние известные версии по материалам проектов. Установки на рабочих местах требуют сверки.':roadmap?'Планирование по направлениям · Облачность, привязка и дефекты':plan?'Комплекс входного контроля данных ДЗЗ':team?'Учётные записи, логины и права доступа':staff()?'Обращения пользователей комплекса входного контроля ДЗЗ':'Ваши обращения и ответы разработчиков';
   app.innerHTML=header()+`<main class="wrap"><div class="heading"><div><h1>${pages[page]}</h1><p>${sub}</p></div>
-  ${team||roadmap?'':`<button class="primary" data-act="${plan&&staff()?'task':'review'}">${icon('plus',20)}${plan&&staff()?'Новая доработка':'Отзыв или предложение'}</button>`}</div>
+  ${releases?(staff()?'<button class="primary" data-act="edit-release">'+icon('plus',20)+'Добавить версию</button>':''):team||roadmap?'':`<button class="primary" data-act="${plan&&staff()?'task':'review'}">${icon('plus',20)}${plan&&staff()?'Новая доработка':'Отзыв или предложение'}</button>`}</div>
   ${demo&&!team?`<p class="demo-note">${db.snapshot===3?'Демо · Сроки, исполнители, отзывы и ход работ условны.':'Открыты прежние демоданные. Обновлённые примеры доступны через «Демо» → «Сбросить демоданные».'}</p>`:''}
-  ${team?teamList():roadmap?priorities():metrics()+'<section>'+toolbar()+'<div id="results"></div></section>'}
+  ${team?teamList():roadmap?priorities():releases?releasePage():metrics()+'<section>'+toolbar()+'<div id="results"></div></section>'}
   </main>`;
-  if(!team&&!roadmap) results();
+  if(!team&&!roadmap&&!releases) results();
 }
 function results(){
   const plan=page==='plan';
@@ -534,7 +535,11 @@ document.addEventListener('click',async e=>{
   if(!btn||btn.disabled)return;
   const [act,id]=btn.dataset.act.split(':');
   switch(act){
-    case 'page':page=id;clearFilters();render();break;
+    case 'release':releaseInfo(id);break;
+    case 'edit-release':releaseForm(id);break;
+    case 'next-release':releaseForm(id,true);break;
+    case 'rel-view':releaseView=id;render();break;
+    case 'page':releaseView='current';page=id;clearFilters();render();break;
     case 'view':view=id;render();break;
     case 'area':area=area===id?'':id;component='';collapsed.clear();render();break;
     case 'clear':clearFilters();render();break;
