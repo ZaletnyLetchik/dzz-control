@@ -36,7 +36,11 @@ const qty=n=>plural(n,'доработка','доработки','доработ�
 const reviews=n=>plural(n,'отзыв','отзыва','отзывов');
 let api, db, me, page='plan', view='gantt', month=firstDay(localDay()), collapsed=new Set();
 let kindFilter='', area='', component='', status='', owner='', query='', overdue=false, searchOpen=false, timer, epoch=0;
-const late=t=>t.status!=='done' && t.ends<iso(localDay());
+let overview=!demo;
+const late=t=>!!t.ends && t.status!=='done' && t.ends<iso(localDay());
+const chartEnd=t=>t.ends||(t.starts>iso(localDay())?t.starts:iso(localDay()));
+const progressText=t=>t.progress==null?'—':t.progress+'%';
+const period=t=>!t.ends?'с '+date(t.starts,true)+' · без срока':t.starts===t.ends?date(t.starts,true):date(t.starts,true)+' — '+date(t.ends,true);
 const staff=()=>managers.includes(me.role);
 const member=id=>db.members.find(m=>m.id===id);
 const people=()=>db.members.filter(m=>managers.includes(m.role));
@@ -72,10 +76,13 @@ function metrics(){
   return '<div class="metrics">'+Object.entries(areas).map(([k,label])=>{
     const tasks=db.tasks.filter(t=>t.area===k);
     const count=db.feedback.filter(f=>f.area===k).length;
-    const percent=tasks.length?Math.round(tasks.reduce((a,t)=>a+t.progress,0)/tasks.length):0;
-    return `<button data-act="area:${k}" class="metric ${k}" aria-pressed="${area===k}" title="Показать направление. В кольце — средняя готовность всех доработок">
+    const finished=tasks.filter(t=>t.status==='done').length;
+    const checks=tasks.filter(t=>t.status==='check').length;
+    const byCount=db.tasks.some(t=>t.progress==null);
+    const percent=tasks.length?Math.round((byCount?100*finished:tasks.reduce((a,t)=>a+t.progress,0))/tasks.length):0;
+    return `<button data-act="area:${k}" class="metric ${k}" aria-pressed="${area===k}" title="Показать направление. В кольце — ${byCount?'доля завершённых этапов':'средняя готовность всех доработок'}">
       <span class="tile">${icon(k,25)}</span>
-      <span class="summary">${label}<small>${qty(tasks.length)} <b>·</b> ${reviews(count)}</small></span>
+      <span class="summary">${label}<small>${page==='plan'&&byCount?'Готово '+finished+' из '+tasks.length+' · На проверке '+checks:qty(tasks.length)+' <b>·</b> '+reviews(count)}</small></span>
       <span class="ring"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><circle cx="24" cy="24" r="21" pathLength="100" stroke-dasharray="${percent} 100"/></svg>${percent}%</span>
       </button>`;
   }).join('')+'</div>';
@@ -87,10 +94,12 @@ function toolbar(){
   <div class="filters">${button('search','search','Поиск',query?'highlight':'border')}
   <button class="border ${status||owner||area||component||overdue||kindFilter?'highlight':''}" data-act="filters">${icon('filter')}Фильтры${status||owner||area||component||overdue||kindFilter?' •':''}</button></div>
   ${plan&&view==='gantt'?`<div class="calendar">
+  <button class="border" data-act="overview" aria-pressed="${overview}">Весь период</button>
+  ${overview?'<button class="plain" data-act="today">По месяцам</button>':`
   ${button('prev','left','Предыдущий месяц')}
   <button data-act="month" class="plain month">${months[month.getUTCMonth()]} ${month.getUTCFullYear()}</button>
   ${button('next','right','Следующий месяц')}
-  <button data-act="today" class="border">Сегодня</button></div>`:''}</div>
+  <button data-act="today" class="border">Сегодня</button>`}</div>`:''}</div>
   <div id="searchbar" ${searchOpen?'':'hidden'}>${icon('search')}<input type="search" aria-label="Поиск" placeholder="Поиск по тексту, компоненту или данным проверки" value="${esc(query)}">${button('search','close','Закрыть поиск')}</div>`;
 }
 function render(){
@@ -126,37 +135,50 @@ function empty(text,act,label){
 }
 function scrollToday(){
   const box=$('.chart'), active=$('.day.now');
-  if(box&&active) box.scrollLeft=Math.max(0,active.offsetLeft-(box.clientWidth+$('.fixed').offsetWidth)/2);
+  if(box&&overview) box.scrollLeft=box.scrollWidth;
+  else if(box&&active) box.scrollLeft=Math.max(0,active.offsetLeft-(box.clientWidth+$('.fixed').offsetWidth)/2);
 }
 function gantt(rows){
-  const year=month.getUTCFullYear(), m=month.getUTCMonth();
-  const end=new Date(Date.UTC(year,m+1,0)), n=end.getUTCDate(), startKey=iso(month), endKey=iso(end);
-  const visible=rows.filter(t=>t.starts<=endKey&&t.ends>=startKey);
-  if(!visible.length) return empty('На этот месяц доработок нет','jump:'+rows[0].starts,'Перейти к первой доработке');
-  const today=localDay(), current=iso(today).slice(0,7)===startKey.slice(0,7);
-  const days=Array.from({length:n},(_,i)=>shift(month,i));
-  const weekend=d=>[0,6].includes(d.getUTCDay());
+  const today=localDay(), year=month.getUTCFullYear(), m=month.getUTCMonth();
+  const last=rows.reduce((v,t)=>v>chartEnd(t)?v:chartEnd(t),rows[0].starts);
+  const origin=overview?shift(new Date(rows[0].starts),-1):month;
+  const span=Math.round((new Date(last)-origin)/86400000)+2;
+  const step=overview?Math.max(1,Math.ceil(span/10)):1;
+  const n=overview?Math.max(3,Math.ceil(span/step)):new Date(Date.UTC(year,m+1,0)).getUTCDate();
+  const startKey=iso(origin),endKey=iso(shift(origin,n*step-1));
+  const visible=rows.filter(t=>t.starts<=endKey&&chartEnd(t)>=startKey);
+  if(!visible.length)return empty('На этот месяц доработок нет','overview','Показать весь период');
+  const current=iso(today)>=startKey&&iso(today)<=endKey;
+  const days=Array.from({length:n},(_,i)=>shift(origin,i*step));
+  const weekend=d=>!overview&&(d.getUTCDay()===0||d.getUTCDay()===6);
   const grid=days.map(d=>`<i class="${weekend(d)?'weekend':''}"></i>`).join('');
-  const head=days.map(d=>`<span class="day ${weekend(d)?'weekend':''} ${+d===+today?'now':''}"><small>${['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.getUTCDay()]}</small><b>${d.getUTCDate()}</b></span>`).join('');
+  const head=days.map(d=>overview?
+    `<span class="day" title="${date(d,true)} — ${date(shift(d,step-1),true)}"><small>${d.getUTCFullYear()}</small><b>${date(d)}</b></span>`:
+    `<span class="day ${weekend(d)?'weekend':''} ${+d===+today?'now':''}"><small>${['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][d.getUTCDay()]}</small><b>${d.getUTCDate()}</b></span>`).join('');
+  const coord=v=>(new Date(v)-origin)/86400000;
+  const pct=days=>100*days/(n*step);
   function bar(t){
-    const from=t.starts<startKey?1:new Date(t.starts).getUTCDate();
-    const to=t.ends>endKey?n:new Date(t.ends).getUTCDate();
-    const percent=Math.max(0,Math.min(100,((new Date(t.starts)-shift(month,from-1))/86400000+((new Date(t.ends)-new Date(t.starts))/86400000+1)*t.progress/100)*100/(to-from+1)));
-    const position=percent>=50?Math.min(50,percent/2+8):Math.max(50,42+percent/2);
-    return `<span class="track"><span class="bar ${to-from<2?'tiny':''}" style="left:calc(${100*(from-1)/n}% + 2px);width:calc(${100*(to-from+1)/n}% - 4px);--pct:${percent}%"><b style="left:${position}%" class="${percent>=50?'white':''}">${t.progress}%</b></span></span>`;
+    const from=Math.max(0,coord(t.starts)), to=Math.min(n*step,coord(chartEnd(t))+1);
+    if(t.status==='done'&&t.starts===t.ends){
+      return `<span class="track"><span class="milestone" style="left:${pct(from+.5)}%"></span></span>`;
+    }
+    const progress=t.progress==null?0:Math.max(0,Math.min(100,(coord(t.starts)-from+(coord(chartEnd(t))-coord(t.starts)+1)*t.progress/100)*100/(to-from)));
+    const width=pct(to-from);
+    const position=progress>=50?Math.min(50,progress/2+8):Math.max(50,42+progress/2);
+    return `<span class="track"><span class="bar ${width<7?'tiny':''} ${t.progress==null?'unmeasured':''} ${!t.ends?'open-end':''}" style="left:${pct(from)}%;width:${width}%;--pct:${progress}%"><b style="left:${position}%" class="${progress>=50?'white':''}">${progressText(t)}</b></span></span>`;
   }
   const lines=Object.entries(areas).map(([k,label])=>{
     const group=visible.filter(t=>t.area===k);
     if(!group.length)return '';
     return `<div class="${k}"><button class="line group" data-act="toggle:${k}" aria-expanded="${!collapsed.has(k)}"><span class="fixed">${icon(collapsed.has(k)?'right':'down',16)}${icon(k,19)}${label}<span class="count">${group.length}</span></span></button>
-    ${collapsed.has(k)?'':group.map(t=>`<button class="line task" data-act="task:${t.id}" title="${esc(t.title)} · ${date(t.starts,true)} — ${date(t.ends,true)} · ${t.progress}%">
-      <span class="fixed"><span class="taskname">${esc(t.title)}${componentLabel(t)}</span><span class="who">${avatar(t.owner)}</span><span>${pill(t.status)}</span></span>${bar(t)}</button>`).join('')}</div>`;
+    ${collapsed.has(k)?'':group.map(t=>`<button class="line task" data-act="task:${t.id}" title="${esc(t.title)} · ${period(t)} · ${states[t.status]} · ${progressText(t)}">
+      <span class="fixed"><span class="taskname">${esc(t.title)}<small class="product">${esc(productTitles[t.component]||areas[t.area])} · ${period(t)}</small></span><span class="who">${avatar(t.owner)}</span><span>${pill(t.status)}</span></span>${bar(t)}</button>`).join('')}</div>`;
   }).join('');
-  return `<div class="chart"><div class="sheet" style="--n:${n}">
+  return `<div class="chart ${overview?'overview':''} ${visible.some(t=>t.owner)?'':'unassigned'}"><div class="sheet" style="--n:${n}">
     <div class="line head"><div class="fixed"><span>Доработка</span><span class="who">Исполнитель</span><span>Статус</span></div><div class="days">${head}</div></div>
     <div class="grid">${grid}</div>${lines}
-    ${current?`<div class="today-line" style="left:calc(var(--fixed) + (100% - var(--fixed)) * ${(today.getUTCDate()-.5)/n})"></div>`:''}
-    </div></div><div class="foot">${qty(visible.length)} за месяц <span>Заполнение полосы показывает готовность</span></div>`;
+    ${current?`<div class="today-line" style="left:calc(var(--fixed) + (100% - var(--fixed)) * ${(coord(today)+.5)/(n*step)})"></div>`:''}
+    </div></div><div class="foot">${qty(visible.length)} · Готово ${visible.filter(t=>t.status==='done').length} · На проверке ${visible.filter(t=>t.status==='check').length} <span>◆ Завершено в указанную дату · Штриховка — готовность не оценена</span></div>`;
 }
 function topic(k){return `<span class="topic ${k}">${icon(k)}${areas[k]}</span>`}
 function componentLabel(item){
@@ -165,8 +187,8 @@ function componentLabel(item){
 function taskList(rows){
   return rows.map(t=>`<button class="record" data-act="task:${t.id}">
     ${topic(t.area)}<strong>${esc(t.title)}${componentLabel(t)}</strong><span class="person">${avatar(t.owner)}${esc(member(t.owner)?.name)}</span>
-    <span class="${late(t)?'late':''}">${date(t.starts,true)} — ${date(t.ends,true)}</span>
-    <b>${t.progress}%</b>${pill(t.status)}</button>`).join('');
+    <span class="${late(t)?'late':''}">${period(t)}</span>
+    <b>${progressText(t)}</b>${pill(t.status)}</button>`).join('');
 }
 function feedbackList(rows){
   const withPictures=new Set(db.replies.filter(r=>r.has_image||r.screenshots?.length).map(r=>r.feedback_id));
@@ -241,18 +263,18 @@ async function save(table,fields,old){
 function taskForm(id,feedback,idea){
   const t=db.tasks.find(x=>x.id===id);
   const f=feedback||db.feedback.find(x=>x.id===t?.feedback_id);
-  const start=idea?'':t?.starts||(view==='gantt'&&page==='plan'&&+month!==+firstDay(localDay())?iso(month):iso(localDay()));
-  const end=idea?'':t?.ends||iso(shift(new Date(start),6));
+  const start=idea?'':t?.starts||(!overview&&view==='gantt'&&page==='plan'&&+month!==+firstDay(localDay())?iso(month):iso(localDay()));
+  const end=idea?'':t?(t.ends||''):iso(shift(new Date(start),6));
   const k=t?.area||idea?.area||f?.area||area||Object.keys(products).find(a=>Object.hasOwn(products[a],component))||'cloud';
   const base=t||idea||{};
   const selected=(t||idea)?base.component:f?f.component:component;
   if(!staff()){
     if(!t)return;
-    show('Доработка',`<div class="detail">${topic(k)}<h3>${esc(t.title)}</h3>${pill(t.status)} <b>${t.progress}%</b>
+    show('Доработка',`<div class="detail">${topic(k)}<h3>${esc(t.title)}</h3>${pill(t.status)} <b>${t.progress==null?'Готовность не оценена':progressText(t)}</b>
     ${componentLabel(t)}<p>${esc(t.body)}</p>
     ${t.criteria?`<p><b>Критерий готовности</b><br>${esc(t.criteria)}</p>`:''}
     ${t.evidence?`<p><b>Результат проверки</b><br>${esc(t.evidence)}</p>`:''}
-    <p>${icon('calendar')} ${date(start,true)} — ${date(end,true)}</p>
+    <p>${icon('calendar')} ${period(t)}</p>
     <div class="person">${avatar(t.owner)}${esc(member(t.owner)?.name||'Нет исполнителя')}</div>
     ${f?`<button data-act="review:${f.id}">Мой отзыв ${icon('arrow')}</button>`:''}</div>`);
     return;
@@ -260,6 +282,7 @@ function taskForm(id,feedback,idea){
   show(t?'Доработка':'Новая доработка',`<form>
     ${f?`<button type="button" class="link" data-act="review:${f.id}">Из отзыва «${esc(f.title)}» ${icon('arrow')}</button><small>План виден всем участникам. Уберите личные данные из описания.</small>`:''}
     ${idea?'<small>Предложение из обзора от 16.12.2026. Установите согласованные сроки.</small>':''}
+    ${t&&!t.ends?'<small>Указана дата первой зафиксированной проверки. Срок закрытия не назначен.</small>':''}
     ${input('Название','title',base.title||f?.title)}
     <div class="triple">${select('Направление','area',areas,k,!!(f||idea||t?.initiative))}<div id="component-slot">${componentSelect(k,selected)}</div>
     ${select('Исполнитель','owner',owners('Не назначен'),t?t.owner||'':idea?'':me.id)}</div>
@@ -268,30 +291,41 @@ function taskForm(id,feedback,idea){
     <label>Результат проверки<textarea rows="2" name="evidence" maxlength="1500" placeholder="Версия, выборка и выводы без закрытых данных">${esc(base.evidence)}</textarea></label>
     <div class="pair"><label>Начало<input type="date" name="starts" required min="2000-01-01" max="2100-12-31" value="${start}"></label>
     <label>Окончание<input type="date" name="ends" required min="2000-01-01" max="2100-12-31" value="${end}"></label></div>
-    <div class="pair">${select('Статус','status',states,t?.status||'planned')}<label>Готовность, %<input type="number" step="1" name="progress" required min="0" max="100" value="${t?.progress||0}"></label></div>
+    <div class="pair">${select('Статус','status',states,t?.status||'planned')}<label>Готовность, %<input type="number" step="1" name="progress" required min="0" max="100" value="${t?t.progress??'':0}"></label></div>
     ${actions(t?'Сохранить':'Добавить в план')}</form>`,async data=>{
-      if(data.ends<data.starts)throw Error('Окончание должно быть не раньше начала.');
-      data.progress=Number(data.progress);
+      if(data.ends&&data.ends<data.starts)throw Error('Окончание должно быть не раньше начала.');
+      data.ends||=null;
+      data.progress=data.progress===''?null:Number(data.progress);
+      if(data.status!=='check'&&(!data.ends||data.progress==null))throw Error('Для этого статуса укажите окончание и готовность.');
       data.owner=data.owner||null;
       data.area??=k;
       if(idea)data.initiative=idea.key;
       if(f&&!t)data.feedback_id=f.id;
       if(await save('tasks',data,t)){
-        if(!t||page!=='plan'||view==='gantt'&&(data.ends<iso(month)||data.starts.slice(0,7)>iso(month).slice(0,7))) month=firstDay(new Date(data.starts));
+        if(!t||page!=='plan'||view==='gantt'&&(chartEnd(data)<iso(month)||data.starts.slice(0,7)>iso(month).slice(0,7))) month=firstDay(new Date(data.starts));
         if(idea)view='gantt';
         page='plan';clearFilters();render();
       }
     });
   $('dialog [name=area]').onchange=e=>$('#component-slot').innerHTML=componentSelect(e.target.value);
   const s=$('[name=status]'),p=$('[name=progress]');
+  const finish=$('dialog [name=ends]');
+  function requirements(){
+    p.required=finish.required=s.value!=='check';
+    p.placeholder=p.required?'':'Не оценена';
+    finish.title=finish.required?'Дата окончания':'Оставьте пустым, если срок не назначен';
+  }
+  requirements();
   s.onchange=()=>{
-    if(s.value==='done') p.value=100;
+    requirements();
+    if(s.value==='done'){p.value=100;if(!finish.value)finish.value=iso(localDay())}
     else if(s.value==='planned')p.value=0;
     else if(+p.value===100)p.value=99;
   };
   p.oninput=()=>{
     if(+p.value===100)s.value='done';
     else if(s.value==='done'||(s.value==='planned'&&+p.value>0))s.value='active';
+    requirements();
   };
 }
 const feedbackKinds={review:'Отзыв',feature:'Новая функция',improvement:'Предложение по доработке',issue:'Ошибка'};
@@ -462,7 +496,7 @@ function reviewForm(id,initialKind='review'){
     ${f.expected?`<p><b>Ожидаемый результат</b><br>${esc(f.expected)}</p>`:''}
     ${f.has_image||f.image_data?'<div class="picture-slot" role="status">Загружаем изображение…</div>':''}
     ${factSummary(f)}
-    ${t?`<button class="link" data-act="task:${t.id}">${esc(t.title)} · ${t.progress}% ${pill(t.status)}${icon('arrow')}</button>`:staff()?
+    ${t?`<button class="link" data-act="task:${t.id}">${esc(t.title)} · ${progressText(t)} ${pill(t.status)}${icon('arrow')}</button>`:staff()?
       `<form id="triage">${select('Статус','state',reviewStates,f.state)}${alertBox}<div class="pair"><button class="primary">Сохранить статус</button><button type="button" class="border" data-act="convert:${id}">В план ${icon('arrow')}</button></div></form>`:pill(f.state)}
     <hr><strong>Обсуждение</strong>
     ${thread.map(r=>`<article><small>${esc(member(r.author)?.name||'Участник')} · ${date(r.created_at,true)}</small><p>${esc(r.body)}</p>
@@ -572,7 +606,7 @@ async function sync(){
 }
 function goMonth(d){
   if(d.getUTCFullYear()<2000||d.getUTCFullYear()>2100)return;
-  month=firstDay(d);collapsed.clear();render();
+  overview=false;month=firstDay(d);collapsed.clear();render();
 }
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('button[data-act]');
@@ -595,6 +629,7 @@ document.addEventListener('click',async e=>{
       if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
       results();break;
     case 'filters':filters();break;
+    case 'overview':overview=true;collapsed.clear();render();break;
     case 'prev':goMonth(shift(month,-1));break;
     case 'next':goMonth(shift(month,32));break;
     case 'today':goMonth(localDay());break;
@@ -652,7 +687,7 @@ document.addEventListener('input',e=>{
 modal.addEventListener('close',()=>{if(!modal.open)modal.replaceChildren()});
 window.addEventListener('resize',scrollToday);
 function start(){
-  clearFilters();page='plan';view='gantt';month=firstDay(localDay());screen('');
+  clearFilters();page='plan';view='gantt';overview=!demo;month=firstDay(localDay());screen('');
   if(demo)sync();else login();
 }
 try{
